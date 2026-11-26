@@ -3,6 +3,7 @@ import type { AuthDeps } from './auth/service'
 import { createBot } from './bot'
 import { db } from './database'
 import { env } from './env'
+import { errorReason } from './error-reason'
 import { authRoutes } from './routes/auth'
 import { healthRoutes } from './routes/health'
 import { staticRoutes } from './routes/static'
@@ -138,7 +139,7 @@ if (import.meta.main) {
       if (role.length > 0) await refuseToStart(role)
     }
   } catch (err) {
-    await refuseToStart([`the database is not reachable or not readable (${err instanceof Error ? err.name : 'error'})`])
+    await refuseToStart([`the database is not reachable or not readable (${errorReason(err)})`])
   }
 
   // Bun enforces the body cap while streaming, which also covers chunked requests.

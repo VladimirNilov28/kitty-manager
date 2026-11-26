@@ -44,6 +44,24 @@ placeholder_image() { use_image "$(cat "$STATE_DIR/current.image" 2>/dev/null ||
 
 file_mode_ok() { [[ "$(stat -c '%a' "$1")" == "600" && "$(stat -c '%U' "$1")" == "$(id -un)" ]]; }
 
+# The CA bundle is PUBLIC and must be readable by the container user (uid 10001), unlike the secret
+# env files (mode 600, read only by Compose on the host, never by the container). Created under
+# umask 077 a bundle would be 0600 and the application could not read it: check it as that uid.
+# Only the one file is mounted; nothing else from certs/ reaches a container.
+certs_preflight() {
+  local image="$1"
+  [[ -s certs/db-ca.pem ]] || die "certs/db-ca.pem is missing (run scripts/fetch-db-ca.sh)"
+  grep -q 'BEGIN CERTIFICATE' certs/db-ca.pem || die "certs/db-ca.pem contains no certificate"
+  if grep -q 'PRIVATE KEY' certs/db-ca.pem; then die "certs/db-ca.pem contains a private key; it must hold public CA certificates only"; fi
+  local mode; mode="$(stat -c '%a' certs/db-ca.pem)"
+  [[ "${mode: -1}" =~ [4567] ]] || die "certs/db-ca.pem is mode $mode; it must be world-readable (chmod 644): the container runs as uid 10001"
+  docker run --rm --user 10001:10001 --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+    -v "$PWD/certs/db-ca.pem:/certs/db-ca.pem:ro" --entrypoint sh "$image" \
+    -c 'test -r /certs/db-ca.pem && head -c 1 /certs/db-ca.pem >/dev/null' \
+    || die "uid 10001 cannot read certs/db-ca.pem (check the file mode and run scripts/fetch-db-ca.sh again)"
+  say "certs/db-ca.pem is readable by uid 10001"
+}
+
 # Presence checks only; values are never printed.
 has_value() { grep -Eq "^$2=.+" "$1" && ! grep -Eq "^$2=.*CHANGE_ME" "$1"; }
 
@@ -63,6 +81,8 @@ check_config() {
   docker compose config -q || die "docker compose config failed"
   docker volume inspect "${CADDY_DATA_VOLUME:-kitty-manager_caddy_data}" >/dev/null 2>&1 \
     || die "Caddy data volume not found; check 'docker volume ls' and set CADDY_DATA_VOLUME / CADDY_CONFIG_VOLUME in .env"
+  # The readability check needs the image; deploy/migrate repeat it after the pull.
+  if docker image inspect "$KITTY_IMAGE" >/dev/null 2>&1; then certs_preflight "$KITTY_IMAGE"; else say "image not pulled yet: the uid 10001 certificate check runs after the pull"; fi
   say "configuration looks right"
 }
 
@@ -104,6 +124,7 @@ cmd_migrate() {
   has_value migrate.env MIGRATION_DATABASE_URL || die "migrate.env: MIGRATION_DATABASE_URL is missing or a placeholder"
   [[ -s certs/db-ca.pem ]] || die "certs/db-ca.pem is missing (run scripts/fetch-db-ca.sh)"
   registry_login; pull_image "$1"
+  certs_preflight "$1"
   say "running migrations as the migrator role in a one-shot container"
   docker compose --profile tools run --rm --no-deps migrate
   say "migrations finished; deploy next: $0 deploy $1"
@@ -115,6 +136,7 @@ cmd_deploy() {
   use_image "$ref"
   check_config
   registry_login; pull_image "$ref"
+  certs_preflight "$ref"
   previous="$(running_image)"
   mkdir -p "$STATE_DIR"
   if [[ -n "$previous" && "$previous" != "$ref" ]]; then echo "$previous" > "$STATE_DIR/previous.image"; fi

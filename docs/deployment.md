@@ -137,8 +137,33 @@ fingerprint equals the pinned value (DigiCert G2 `CB:3C:CB:B7:...:CB:5F`, Micros
 Do not add intermediates or the server certificate. If Microsoft changes roots, update the script and
 rerun it.
 
+### Permissions: public certificates versus secrets
+
+The container runs as **uid 10001**, which is neither the operator nor root, so file modes matter:
+
+| Material | Mode | Who reads it |
+| --- | --- | --- |
+| `certs/db-ca.pem` (public CA roots) | `0644`, directory `certs/` `0755` | uid 10001, mounted read-only as the single file `/certs/db-ca.pem` |
+| `app.env`, `migrate.env` (secrets) | `0600`, owned by the operator | only Docker Compose on the host, which passes the values as environment variables; the container never opens the file |
+| CA or server **private keys** | `0600`, `0700` directory | never present on the VM and never mounted into an application or migration container |
+
+The operator creates secret files under `umask 077`. That umask would also turn a freshly created
+`certs/db-ca.pem` into `0600` in a `0700` directory, which uid 10001 cannot read (`EACCES: permission
+denied, open '/certs/ca.pem'` was exactly the first CI failure of the smoke test, which used `mktemp -d`). Therefore
+`fetch-db-ca.sh` sets `umask 022`, then `chmod 755 certs` and `chmod 644 certs/db-ca.pem` explicitly and
+verifies the result (the two roots, no private key). `kittyctl.sh check-config`, `deploy` and `migrate` then
+run a **readability preflight as uid 10001** (`--read-only --cap-drop ALL`) on exactly the file the containers
+mount, and stop with a message naming the file mode when it fails. Do not `chmod 777`.
+
+**[tested locally]** `fetch-db-ca.sh` was run under `umask 077` on Linux semantics (a container filesystem): result
+`0755`/`0644`, readable by uid 10001. **Limitation:** on Windows and macOS Docker Desktop a bind mount from the host
+does not keep Linux modes, so `smoke-local.sh` proves its preflight with a Docker volume there, and asserts the
+real modes only when run on Linux (as in CI). The `kittyctl.sh` preflight has not run on the VM.
+
 **[tested locally]** Verified TLS 1.3 against a private CA with the production image: a matching CA and
-host name connect; an unrelated CA, a wrong host name and `sslmode=require` are rejected.
+host name connect; an unrelated CA (`SELF_SIGNED_CERT_IN_CHAIN`), a wrong host name
+(`ERR_TLS_CERT_ALTNAME_INVALID`) and `sslmode=require` are rejected, each for that reason and not for a
+filesystem error (the test fails if the output contains `EACCES`, `ENOENT` or `Permission denied`).
 **[Azure, untested]** The Azure chain itself (Microsoft roots, the private DNS name) has not been
 exercised; if the first connection fails with a certificate error, fix the bundle, do not weaken
 verification.

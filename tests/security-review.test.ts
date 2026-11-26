@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm'
 import { createApp } from '../src/server'
 import { createDb } from '../src/server/database'
 import { resolveStaticPath } from '../src/server/routes/static'
+import { errorReason } from '../src/server/error-reason'
 import { productionConfigProblems, schemaProblems } from '../src/server/startup'
 import { closeTestDb, createDatabase, databaseUrl, dropDatabase, newDatabaseName, openTestDb } from './helpers/db'
 
@@ -156,5 +157,27 @@ describe('schema self-check (F-08)', () => {
     } finally {
       await staleDb.$client.end()
     }
+  })
+})
+
+describe('failure reasons are specific and safe (startup and migration output)', () => {
+  test('reports the class and the first code in the cause chain, never the message', () => {
+    const tls = Object.assign(new Error('self-signed certificate in certificate chain: host db.internal.example'), { code: 'SELF_SIGNED_CERT_IN_CHAIN' })
+    expect(errorReason(tls)).toBe('Error, SELF_SIGNED_CERT_IN_CHAIN')
+    const wrapped = new Error('Failed query: select ... params: secret-value', { cause: Object.assign(new Error('permission denied for schema public'), { code: '42501' }) })
+    expect(errorReason(wrapped)).toBe('Error, 42501')
+    for (const text of [errorReason(tls), errorReason(wrapped)]) {
+      expect(text).not.toContain('secret-value')
+      expect(text).not.toContain('db.internal.example')
+      expect(text).not.toContain('select')
+    }
+  })
+
+  test('ignores unusable codes and non-errors', () => {
+    expect(errorReason(new Error('x'))).toBe('Error')
+    expect(errorReason(Object.assign(new Error('x'), { code: 'has spaces' }))).toBe('Error')
+    expect(errorReason(Object.assign(new Error('x'), { code: 42 }))).toBe('Error')
+    expect(errorReason('boom')).toBe('error')
+    expect(errorReason(undefined)).toBe('error')
   })
 })

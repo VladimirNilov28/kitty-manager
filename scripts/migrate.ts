@@ -10,6 +10,7 @@ import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
+import { errorReason } from '../src/server/error-reason'
 import * as schema from '../src/server/database/schema'
 import { databaseTlsProblems, schemaProblems } from '../src/server/startup'
 
@@ -37,9 +38,8 @@ try {
   }
   console.log('migrations applied; schema verified')
 } catch (err) {
-  // Error messages from the driver can include query text; print the class and Postgres code only.
-  const code = (err as { code?: string }).code
-  console.error(`migration failed: ${err instanceof Error ? err.name : 'error'}${code ? ` (${code})` : ''}`)
+  // Driver messages can include query text; print only the class and the first error code in the cause chain.
+  console.error(`migration failed: ${errorReason(err)}`)
   process.exit(1)
 } finally {
   await client.end({ timeout: 5 })

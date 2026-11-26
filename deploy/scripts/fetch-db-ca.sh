@@ -13,6 +13,11 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+# The operator creates secret files under umask 077. This bundle is PUBLIC material that the container
+# user (uid 10001) must read, so it must not inherit that umask: modes are set explicitly below and
+# verified at the end.
+umask 022
+
 readonly G2_URL="https://cacerts.digicert.com/DigiCertGlobalRootG2.crt.pem"
 readonly G2_SHA256="CB:3C:CB:B7:60:31:E5:E0:13:8F:8D:D3:9A:23:F9:DE:47:FF:C3:5E:43:C1:14:4C:EA:27:D4:6A:5A:B1:CB:5F"
 readonly MS_URL="https://www.microsoft.com/pkiops/certs/Microsoft%20RSA%20Root%20Certificate%20Authority%202017.crt"
@@ -31,7 +36,14 @@ openssl x509 -inform DER -in "$work/ms.crt" -out "$work/ms.pem" 2>/dev/null || c
 [ "$(fingerprint -in "$work/ms.pem")" = "$MS_SHA256" ] || { echo "error: Microsoft RSA Root CA 2017 fingerprint mismatch; not writing the bundle" >&2; exit 1; }
 
 mkdir -p certs
+chmod 755 certs # public directory: traversable by every user, including the container's uid 10001
 cat "$work/g2.pem" "$work/ms.pem" > certs/db-ca.pem.new
 chmod 644 certs/db-ca.pem.new
 mv certs/db-ca.pem.new certs/db-ca.pem
-echo "wrote certs/db-ca.pem (2 roots, fingerprints verified)"
+
+# Verify what was published: modes, and that the bundle really holds the two roots and no key.
+[ "$(stat -c '%a' certs)" = "755" ] && [ "$(stat -c '%a' certs/db-ca.pem)" = "644" ] \
+  || { echo "error: certs/ must be 0755 and certs/db-ca.pem 0644 (the container runs as uid 10001)" >&2; exit 1; }
+[ "$(grep -c 'BEGIN CERTIFICATE' certs/db-ca.pem)" = "2" ] && ! grep -q 'PRIVATE KEY' certs/db-ca.pem \
+  || { echo "error: certs/db-ca.pem must contain exactly the two root certificates" >&2; exit 1; }
+echo "wrote certs/db-ca.pem (2 roots, fingerprints verified, mode 0644 in a 0755 directory)"
