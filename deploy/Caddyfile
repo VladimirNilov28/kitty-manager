@@ -1,0 +1,47 @@
+# Production Caddyfile for Kitty Manager (Caddy 2.11). Mounted read-only at /etc/caddy/Caddyfile.
+#
+# Trust boundary: Caddy is the only thing that talks to the internet; the application container has
+# no published port and is reachable only on the private Docker network "edge". Caddy sets
+# X-Forwarded-For to the TCP peer it actually saw (replacing anything the client sent), and the
+# application (TRUST_PROXY=true) keys its rate limits on the LAST entry of that header. Never put
+# another proxy or CDN in front without revisiting this (docs/deployment.md).
+{
+	# HTTP/1.1 and HTTP/2 only: UDP 443 is not published.
+	servers {
+		protocols h1 h2
+		timeouts {
+			read_header 10s
+			read_body 30s
+			idle 2m
+		}
+	}
+}
+
+kitty-manager.swedencentral.cloudapp.azure.com {
+	# Automatic HTTPS and the HTTP->HTTPS redirect are Caddy defaults; certificates live in the
+	# caddy_data volume. No access log is enabled (it would record every URL); errors still log.
+
+	# Do not identify the stack. The application sets CSP and all other security headers itself;
+	# Caddy adds none, so there is exactly one policy.
+	header {
+		-Server
+		-Via
+	}
+
+	# The API limit is 128 KiB; refuse bigger bodies before they reach the application.
+	request_body {
+		max_size 160KB
+	}
+
+	# Compress static assets only. API responses are never compressed (they carry per-user data).
+	@compressible not path /api/*
+	encode @compressible zstd gzip
+
+	reverse_proxy app:3000 {
+		header_up X-Forwarded-For {remote_host}
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 30s
+		}
+	}
+}

@@ -1,0 +1,129 @@
+name: CI
+
+# Runs on pushes to main and on pull requests (including from forks, which GitHub holds for approval).
+# Nothing here can publish anything: this workflow has read-only permissions and no Azure access.
+# It is also called by publish-image.yml so that a release image is built only after the same checks.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_call:
+
+# Least privilege: the token can only read the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Check, build, unit/integration and browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-synthetic-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      # Administrator URL: the tests create and drop their own disposable kitty_test_* databases
+      # and the restricted roles for tests/db-roles.test.ts.
+      DATABASE_URL: postgres://postgres:ci-only-synthetic-password@localhost:5432/postgres
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
+
+      - name: Type and Svelte checks
+        run: bun run check
+
+      - name: Production build
+        run: bun run build
+
+      - name: Unit and integration tests (PostgreSQL 17)
+        run: |
+          set -o pipefail
+          bun test 2>&1 | tee bun-test.log
+          # The database suites skip themselves when PostgreSQL is unreachable. In CI that would hide
+          # the security-relevant tests, so any skip is a failure.
+          if grep -Eq '^ *[0-9]+ skip' bun-test.log; then
+            echo "::error::bun test skipped tests (is the PostgreSQL service reachable?)"
+            exit 1
+          fi
+
+      - name: Dependency audit
+        run: |
+          bun audit --prod
+          # Development tooling: fail on high or critical. A known moderate esbuild advisory is
+          # documented in docs/security-review.md.
+          bun audit --audit-level=high
+
+      - name: Install browsers
+        run: bunx playwright install --with-deps chromium firefox webkit
+
+      # Uses the fresh `dist/` from the build step above (tests/e2e/csp.e2e.ts needs a current build).
+      - name: Browser tests (Playwright)
+        run: bun run test:e2e --workers=2
+
+      - name: Keep traces of failed browser tests
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-test-results
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  container:
+    name: Production image against PostgreSQL 17 with verified TLS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies (the smoke test signs synthetic initData with the test helper)
+        run: bun install --frozen-lockfile
+
+      - name: Build the image
+        env:
+          REVISION: ${{ github.sha }}
+        run: docker build --build-arg "REVISION=${REVISION}" -t kitty-manager:ci .
+
+      - name: Smoke test (migrator/app roles, TLS verification, startup guards, allowlist, read-only root)
+        run: bash deploy/scripts/smoke-local.sh kitty-manager:ci
+
+      - name: Validate the Caddyfile and the production Compose file
+        run: |
+          cp deploy/app.env.example deploy/app.env
+          docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 \
+            caddy validate --config /etc/caddy/Caddyfile
+          KITTY_IMAGE=example.invalid/kitty-manager@sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+            docker compose -f deploy/compose.yaml config -q

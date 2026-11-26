@@ -1,0 +1,12 @@
+* text=auto
+
+# Scripts and container files must keep LF endings even when checked out on Windows.
+*.sh text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+Caddyfile text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+
+*.png binary
+*.woff2 binary

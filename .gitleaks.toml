@@ -1,0 +1,19 @@
+# Secret scanning configuration (gitleaks).
+title = "kitty-manager"
+
+[extend]
+useDefault = true
+
+# Only EXACT synthetic fixtures are allowed, and only inside tests/:
+#  * "synthetic-pw-N": placeholder passwords typed into the UI by tests;
+#  * the AES-GCM key of the public McGrew-Viega GCM specification test vector.
+# Anything else, in tests or elsewhere, is scanned normally; a new fixture that looks like a
+# credential must be added here deliberately, in review. Screenshots are not exempt.
+[[allowlists]]
+description = "exact synthetic test fixtures"
+condition = "AND"
+paths = ['''(^|/)tests/''']
+regexes = [
+  '''synthetic-pw-[0-9]+''',
+  '''feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308''',
+]

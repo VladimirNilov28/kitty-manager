@@ -1,0 +1,16 @@
+# Allowlist: nothing enters the build context unless it is listed here.
+# Secrets (.env*), Git history, tests, screenshots, docs, local databases and backups can
+# therefore never reach an image layer.
+*
+!package.json
+!bun.lock
+!index.html
+!vite.config.ts
+!svelte.config.js
+!tsconfig*.json
+!public
+!src
+!drizzle
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!scripts/migrate.ts

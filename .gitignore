@@ -1,0 +1,66 @@
+# dependencies (bun install)
+node_modules
+
+# output
+out
+dist
+*.tgz
+
+# code coverage
+coverage
+*.lcov
+
+# logs
+logs
+_.log
+report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
+
+# dotenv environment variable files
+.env
+.env.development.local
+.env.test.local
+.env.production.local
+.env.local
+
+# caches
+.eslintcache
+.cache
+*.tsbuildinfo
+
+# IntelliJ based IDEs
+.idea
+
+# Finder (MacOS) folder config
+.DS_Store
+
+# vite / editors
+dist-ssr
+*.local
+.vscode/*
+!.vscode/extensions.json
+
+# playwright
+test-results
+playwright-report
+
+# secrets and user data that must never be published
+.env.*
+!.env.example
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+*.kittybackup
+kitty-recovery-key*.txt
+*.dump
+*.sql.gz
+pgdata/
+.playwright/
+scripts/_tmp_*
+
+# filled-in production configuration and state (the *.example files are the templates)
+deploy/app.env
+deploy/migrate.env
+deploy/.env
+deploy/certs/
+deploy/state/

@@ -1,0 +1,46 @@
+{
+  "name": "kitty-manager",
+  "version": "0.1.0",
+  "private": true,
+  "license": "PolyForm-Strict-1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "bun scripts/dev.ts",
+    "dev:web": "vite",
+    "dev:server": "bun --watch src/server/index.ts",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "bun src/server/index.ts",
+    "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json && tsc -p tsconfig.server.json",
+    "test": "bun test",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "test:e2e": "playwright test",
+    "db:migrate:prod": "bun scripts/migrate.ts"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "elysia": "^1.4.32",
+    "grammy": "^1.48.0",
+    "postgres": "^4.1.1"
+  },
+  "devDependencies": {
+    "@lucide/svelte": "^1.80.0",
+    "@playwright/test": "^1.65.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@tsconfig/svelte": "^5.0.8",
+    "@types/bun": "1.4.5",
+    "@types/node": "^24.19.2",
+    "bits-ui": "^2.22.0",
+    "drizzle-kit": "^0.31.11",
+    "libsodium-wrappers-sumo": "^0.8.4",
+    "svelte": "^5.57.3",
+    "svelte-check": "^4.7.7",
+    "svelte-sonner": "^1.2.3",
+    "typescript": "~6.0.3",
+    "vite": "^8.3.6"
+  },
+  "overrides": {
+    "esbuild": "0.25.12"
+  }
+}

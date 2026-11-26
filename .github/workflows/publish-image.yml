@@ -1,0 +1,124 @@
+name: Publish image
+
+# Manual, main-branch-only publication of the production image to Azure Container Registry.
+# Nothing here deploys: the operator pulls the published DIGEST on the VM (docs/deployment.md).
+#
+# Authentication is GitHub OIDC -> the user-assigned managed identity "id-kitty-manager-github"
+# (federated credential for refs/heads/main). There is no Azure secret, no registry password and no
+# ACR admin account. Only the `publish` job gets `id-token: write`.
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional release tag to add next to the commit tag, e.g. v0.1.0-alpha"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-image
+  cancel-in-progress: false
+
+jobs:
+  # The same checks as every push, run again on exactly this commit before anything is built for release.
+  verify:
+    if: github.repository == 'VladimirNilov28/kitty-manager' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  publish:
+    name: Build and push linux/amd64 image
+    needs: verify
+    if: github.repository == 'VladimirNilov28/kitty-manager' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # request the OIDC token for azure/login; no other job has this
+    env:
+      # Repository Actions VARIABLES (not secrets): identifiers only.
+      ACR_NAME: ${{ vars.ACR_NAME }}
+      ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      REPOSITORY: kitty-manager
+    steps:
+      - name: Check out the verified commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate inputs
+        run: |
+          set -euo pipefail
+          # Event data reaches the shell only through environment variables, never by expression interpolation.
+          if [ -n "${RELEASE_TAG}" ] && ! [[ "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::release_tag must look like v0.1.0 or v0.1.0-alpha"; exit 1
+          fi
+          [[ "${ACR_LOGIN_SERVER}" =~ ^${ACR_NAME}-[a-z0-9]+\.azurecr\.io$ ]] \
+            || { echo "::error::ACR_LOGIN_SERVER must be <ACR_NAME>-<hash>.azurecr.io"; exit 1; }
+          [ "$(git rev-parse HEAD)" = "${GITHUB_SHA}" ] || { echo "::error::checkout is not the triggering commit"; exit 1; }
+
+      # Management-plane reader rights are not assumed: the identity only has repository permissions,
+      # so the login must not look for subscriptions.
+      - name: Log in to Azure (OIDC)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          allow-no-subscriptions: true
+
+      - name: Log in to the registry (hashed login server)
+        run: |
+          set -euo pipefail
+          suffix="${ACR_LOGIN_SERVER#"${ACR_NAME}"-}"; suffix="${suffix%.azurecr.io}"
+          az acr login --name "${ACR_NAME}" --suffix "${suffix}"
+
+      - name: Build (linux/amd64)
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 --provenance=false --sbom=false \
+            --build-arg "REVISION=${GITHUB_SHA}" \
+            -t "${ACR_LOGIN_SERVER}/${REPOSITORY}:sha-${GITHUB_SHA}" .
+          rev="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "${ACR_LOGIN_SERVER}/${REPOSITORY}:sha-${GITHUB_SHA}")"
+          [ "${rev}" = "${GITHUB_SHA}" ] || { echo "::error::image revision label does not match the commit"; exit 1; }
+
+      - name: Push and record the digest
+        id: push
+        run: |
+          set -euo pipefail
+          image="${ACR_LOGIN_SERVER}/${REPOSITORY}"
+          docker push "${image}:sha-${GITHUB_SHA}"
+          if [ -n "${RELEASE_TAG}" ]; then
+            docker tag "${image}:sha-${GITHUB_SHA}" "${image}:${RELEASE_TAG}"
+            docker push "${image}:${RELEASE_TAG}"
+          fi
+          ref="$(docker image inspect --format '{{ index .RepoDigests 0 }}' "${image}:sha-${GITHUB_SHA}")"
+          [[ "${ref}" == "${image}@sha256:"* ]] && [[ "${ref##*@sha256:}" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::unexpected digest reference"; exit 1; }
+          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Published image"
+            echo
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Digest reference: \`${ref}\`"
+            echo
+            echo "On the VM:"
+            echo
+            echo '```'
+            echo "scripts/kittyctl.sh migrate ${ref}"
+            echo "scripts/kittyctl.sh deploy ${ref}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Pull the published digest and check it is the tested revision
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+        run: |
+          set -euo pipefail
+          docker pull --quiet "${REF}" >/dev/null
+          rev="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "${REF}")"
+          [ "${rev}" = "${GITHUB_SHA}" ] || { echo "::error::published image is not built from ${GITHUB_SHA}"; exit 1; }
+          echo "published ${REF} (revision ${rev})"

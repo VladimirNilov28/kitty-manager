@@ -1,0 +1,76 @@
+/* Kitty Manager design tokens. Brand colours come from the product palette; the semantic
+   tokens below add the shades needed for WCAG AA contrast (checked by tests/contrast.test.ts). */
+:root {
+  /* Brand palette (theme independent) */
+  --km-primary: #f5b8cc;
+  --km-accent: #d98ca7;
+  --km-secondary: #fce4ec;
+
+  /* Light theme (default) */
+  --bg: #fff7fa;
+  --surface: #ffffff;
+  --surface-2: #fce4ec;
+  --text: #49343d;
+  --text-muted: #7a5c68;
+  --border: #f1d1dd;
+  --input-border: #a8788b; /* >= 3:1 against surfaces (WCAG 1.4.11) */
+  --accent-strong: #a65374; /* brand strong accent: fills, borders, focus */
+  --accent-text: #9a4a6a; /* accent for text/icons, incl. on tinted --surface-2 (>= 4.5:1) */
+  --on-primary: #49343d; /* text on --km-primary buttons */
+  --primary: var(--km-primary);
+  --primary-hover: #efa6bf;
+  --focus: #a65374;
+  --danger: #b3261e;
+  --danger-bg: #fdeceb;
+  --warning: #7a4f00;
+  --warning-bg: #fff3dc;
+  --success: #2a6e46;
+  --success-bg: #e8f5ec;
+  --overlay: rgb(73 52 61 / 45%);
+  --shadow: 0 1px 2px rgb(73 52 61 / 8%), 0 4px 14px rgb(166 83 116 / 10%);
+  --shadow-lg: 0 10px 40px rgb(73 52 61 / 22%);
+
+  /* Shape and rhythm */
+  --radius-sm: 8px;
+  --radius: 14px;
+  --radius-lg: 22px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --font: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* Safe areas: Telegram's variables (Bot API 8.0+) with the CSS env() fallback. */
+  --safe-top: max(env(safe-area-inset-top, 0px), calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px)));
+  --safe-left: max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px));
+  --safe-right: max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px));
+}
+
+:root[data-theme='dark'] {
+  --bg: #20191e;
+  --surface: #30242b;
+  --surface-2: #3b2c34;
+  --text: #fce7ef;
+  --text-muted: #c9a8b7;
+  --border: #59404c;
+  --input-border: #8a6b7a;
+  --accent-strong: #f5b8cc;
+  --accent-text: #f5b8cc;
+  --on-primary: #20191e;
+  --primary: var(--km-primary);
+  --primary-hover: #f9cadb;
+  --focus: #f5b8cc;
+  --danger: #ffb4ab;
+  --danger-bg: #4a2220;
+  --warning: #f2c879;
+  --warning-bg: #40311a;
+  --success: #8fd6a9;
+  --success-bg: #1f3a2b;
+  --overlay: rgb(10 6 8 / 62%);
+  --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 14px rgb(0 0 0 / 28%);
+  --shadow-lg: 0 10px 40px rgb(0 0 0 / 55%);
+}

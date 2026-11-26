@@ -1,0 +1,100 @@
+# Production Compose project for the Azure VM (/opt/kitty-manager). Not for local development
+# (that is ../compose.yaml). The application image is selected by an immutable digest:
+#     KITTY_IMAGE=acrkittymanager-<suffix>.azurecr.io/kitty-manager@sha256:<digest>
+# normally exported by `scripts/kittyctl.sh`; compose refuses to run without it.
+name: kitty-manager
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    # The ONLY published ports of the whole project.
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # certificates and ACME account: never delete
+      - caddy_config:/config
+    networks: [edge]
+    depends_on:
+      app:
+        condition: service_healthy
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    pids_limit: 200
+    logging: &log
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  app:
+    image: ${KITTY_IMAGE:?set KITTY_IMAGE to the application image digest (use scripts/kittyctl.sh)}
+    restart: unless-stopped
+    init: true
+    env_file: ./app.env # secrets live here (mode 600), never in this file or in the image
+    volumes:
+      - ./certs/db-ca.pem:/certs/db-ca.pem:ro
+    # No `ports:`. Only reachable from Caddy over the private network.
+    expose: ["3000"]
+    networks: [edge]
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 100
+    # Measured about 30 MiB idle and below 100 MiB under load; 256 MiB leaves headroom without
+    # letting a leak starve the 1 GiB VM. Swap is not granted to the container.
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 1.0
+    # SIGTERM is handled (bot, HTTP server and database pool are closed); 20 s covers in-flight work.
+    stop_signal: SIGTERM
+    stop_grace_period: 20s
+    healthcheck:
+      # Liveness. Readiness (database) is /api/ready and is checked by kittyctl.sh after a deploy.
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    logging: *log
+
+  # One-shot migration with the MIGRATOR role: `scripts/kittyctl.sh migrate`. Same image, so the
+  # migrations always match the application revision. Not started by `up`.
+  migrate:
+    image: ${KITTY_IMAGE:?set KITTY_IMAGE}
+    profiles: [tools]
+    entrypoint: ["bun", "scripts/migrate.ts"]
+    env_file:
+      - path: ./migrate.env
+        required: false
+    volumes:
+      - ./certs/db-ca.pem:/certs/db-ca.pem:ro
+    networks: [edge]
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 100
+    restart: "no"
+    logging: *log
+
+networks:
+  edge:
+    name: kitty-manager-edge
+
+volumes:
+  # The existing certificate storage. `external` makes Compose fail instead of silently creating an
+  # empty volume (which would lose the certificates) if the name below is wrong. Check the real names
+  # with `docker volume ls` and override CADDY_DATA_VOLUME / CADDY_CONFIG_VOLUME in .env if needed.
+  caddy_data:
+    external: true
+    name: ${CADDY_DATA_VOLUME:-kitty-manager_caddy_data}
+  caddy_config:
+    external: true
+    name: ${CADDY_CONFIG_VOLUME:-kitty-manager_caddy_config}
