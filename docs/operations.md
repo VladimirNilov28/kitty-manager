@@ -1,7 +1,7 @@
 # Operations (controlled alpha)
 
 Everything here is run by the operator on the VM from `/opt/kitty-manager` with
-`scripts/kittyctl.sh`. Commands are **[Azure, untested]** unless stated: nothing has been deployed.
+`scripts/kittyctl.sh`. The application is deployed and operational on Azure as a controlled alpha (owner-confirmed, 4 December 2026). Individual commands remain **[Azure, untested]** unless execution evidence is recorded.
 
 ## Health and readiness
 
@@ -82,9 +82,9 @@ envelopes (`docs/threat-model.md`).
   WHERE revoked_at IS NULL;` as `kitty_app` (the role has UPDATE on tables). Users sign in again;
   vaults stay locked without their master password.
 
-## First-deployment checklist for the parts that were not tested locally
+## Deployment verification checklist for the parts that were not tested locally
 
-Run after the first `deploy`:
+Run after deployment or when verifying the existing installation:
 
 1. `docker compose ps` — only `caddy` lists `0.0.0.0:80->80`, `0.0.0.0:443->443`; `app` shows `3000/tcp` without a host mapping.
 2. From another machine: `curl -m 5 http://<vm public ip>:3000/` must fail (also `ss -ltn` on the VM shows nothing on 3000).
