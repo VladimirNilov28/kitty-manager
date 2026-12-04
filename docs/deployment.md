@@ -1,11 +1,9 @@
 # Deployment (Azure VM, controlled alpha)
 
-This describes how Kitty Manager runs on the existing Azure resources. **Nothing in this repository
-creates or changes Azure resources, connects to the production database, or deploys.** Commands are
-marked:
+Kitty Manager is deployed and operational on Azure as a controlled alpha (owner-confirmed, 4 December 2026). This guide documents the infrastructure and deployment procedures. The deployment is confirmed by the owner; individual verification steps retain their historical test status where no execution evidence is recorded.
 
-- **[tested locally]** run in this repository against disposable local Docker containers;
-- **[Azure, untested]** intended for the VM or Azure and not yet run by anyone.
+- **[tested locally]**: verified against disposable local Docker containers.
+- **[Azure, untested]**: individual procedure without recorded Azure verification evidence; this does not mean the application is undeployed.
 
 ## Overview
 
@@ -27,7 +25,7 @@ container; the application never receives them.
 | --- | --- |
 | Region / resource group | Sweden Central / `rg-kitty-manager` |
 | VM | `vm-kitty-manager`, Standard B2ats_v2 (2 vCPU, 1 GiB RAM, 2 GiB swap), Ubuntu 24.04, Docker + Compose, UFW, Fail2Ban, unattended upgrades; admin user `kittyadmin` |
-| Public endpoint | `https://kitty-manager.swedencentral.cloudapp.azure.com` (Caddy already serves a placeholder) |
+| Public endpoint | `https://kitty-manager.swedencentral.cloudapp.azure.com` (active deployment; owner-confirmed) |
 | PostgreSQL | Flexible Server 17 `psql-kitty-manager.postgres.database.azure.com:5432`, private VNet integration, database `kitty_manager` |
 | Database roles | `kittyadmin` (administrator), `kitty_migrator` (database owner, migrations), `kitty_app` (restricted runtime role) |
 | Registry | ACR `acrkittymanager`, login server `acrkittymanager-evbzb5dzb2hzgfa0.azurecr.io` (hashed; never assume `acrkittymanager.azurecr.io`), RBAC + ABAC repository permissions, admin user disabled |
@@ -227,7 +225,7 @@ printf 'CADDY_DATA_VOLUME=<name>\nCADDY_CONFIG_VOLUME=<name>\n' >> .env
 
 Never run `docker compose down -v` or `docker volume rm` on them.
 
-## First deployment (operator, on the VM)  [Azure, untested]
+## Initial deployment procedure (operator, on the VM)  [Azure, untested]
 
 Prerequisites: the first image is published (`docs/ci-cd.md`), the bot token exists, the operator's
 numeric Telegram id is known (`docs/alpha-testing.md`), the SQL grants above are applied.
