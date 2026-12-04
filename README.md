@@ -109,6 +109,10 @@ docker build -t kitty-manager:local .
 bash deploy/scripts/smoke-local.sh kitty-manager:local
 ```
 
+## Deployment status
+
+Kitty Manager is deployed and operational on Azure as a controlled alpha (owner-confirmed, 4 December 2026). The deployment uses an Ubuntu VM, Docker Compose, Caddy and Azure Database for PostgreSQL with private VNet integration. See `docs/deployment.md` and `docs/operations.md` for deployment and operational procedures. Alpha limitations and the security warning above still apply.
+
 ## Self-hosting
 
 Running your own unmodified instance for noncommercial purposes is within the license (see
